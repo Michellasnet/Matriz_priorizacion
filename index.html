@@ -401,6 +401,12 @@
   .fpin{font-family:var(--font-mono);font-size:10.5px;border:1px solid var(--line);border-radius:6px;padding:3px 5px;background:#fff;color:var(--ink-text);}
   .gcom{font-size:11px;line-height:1.45;white-space:pre-wrap;word-break:break-word;max-height:4.4em;overflow:hidden;cursor:pointer;position:relative;color:var(--ink-text);}
   .gcom.open{max-height:none;}
+  .gas{max-height:2.9em;}
+  .gas .gl{display:none;}
+  .gas.open .gl{display:block;}
+  .gas.open .gs{display:none;}
+  .gas .gn{display:inline-block;margin-top:3px;font-size:9.5px;font-weight:700;color:var(--accent-2);}
+  .gas.open{max-height:none;}
   .g-modal-bg{position:fixed;inset:0;background:rgba(20,26,40,.5);z-index:300;display:flex;align-items:center;justify-content:center;padding:16px;}
   .g-modal{background:#fff;border-radius:14px;padding:22px;max-width:380px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,.35);}
   .g-modal-t{font-family:var(--font-head);font-weight:700;font-size:16px;margin-bottom:8px;color:var(--ink-text);}
@@ -2346,7 +2352,7 @@ var GCOLS=[
   ['Fecha de apertura','ap',function(t){return fmtFecha(t.ap);},'mono'],
   ['Hora de apertura','ap',function(t){return fmtHora(t.ap);},'mono'],
   ['Solicitante','solicitante',function(t){return t.solicitante;}],
-  ['Asignado a','asignados',function(t){return t.asignados.join(', ');}],
+  ['Asignado a','asignados',function(t){return t.asignados.join(', ');},'asig'],
   ['Proyecto','proyecto',function(t){return t.proyecto;}],
   ['Comentarios (seguimientos)','comentarios',function(t){return t.comentarios;},'com'],
   ['Fecha tiempo de solución','ts',function(t){return fmtFecha(gPlazo(t));},'mono'],
@@ -2457,6 +2463,7 @@ function gRenderTable(rows,now){
     var cells=GCOLS.map(function(c){
       var v=c[2](t);
       if(c[3]==='ed') return '<td><div class="ed" contenteditable="true" data-gedit="'+(c[1])+'" data-id="'+t.id+'" title="Clic para corregir">'+escapeHtml(v)+'</div></td>';
+      if(c[3]==='asig') return '<td style="min-width:190px;max-width:260px;">'+(t.asignados.length?'<div class="gcom gas" title="Clic para ver todos"><span class="gs">'+escapeHtml(t.asignados.join(', '))+'</span><span class="gl">'+t.asignados.map(escapeHtml).join('<br>')+'</span>'+(t.asignados.length>1?'<span class="gn">'+t.asignados.length+' técnicos</span>':'')+'</div>':'<span style="color:var(--muted)">—</span>')+'</td>';
       if(c[3]==='com') return '<td style="min-width:260px;max-width:380px;">'+(v?'<div class="gcom" title="Clic para ver completo">'+escapeHtml(v)+'</div>':'<span style="color:var(--muted)">—</span>')+'</td>';
       if(c[3]==='ciclos') return '<td style="min-width:170px;">'+gCiclosCell(t,now)+'</td>';
       if(c[3]==='parcial') return '<td style="white-space:nowrap;">'+gParcialCell(t)+'</td>';
