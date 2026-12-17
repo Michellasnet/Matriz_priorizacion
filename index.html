@@ -401,6 +401,7 @@
   .fpin{font-family:var(--font-mono);font-size:10.5px;border:1px solid var(--line);border-radius:6px;padding:3px 5px;background:#fff;color:var(--ink-text);}
   .gcom{font-size:11px;line-height:1.45;white-space:pre-wrap;word-break:break-word;max-height:4.4em;overflow:hidden;cursor:pointer;position:relative;color:var(--ink-text);}
   .gcom.open{max-height:none;}
+  .gcb+.gcb{border-top:1px dashed var(--line);margin-top:6px;padding-top:6px;}
   .gas{max-height:2.9em;}
   .gas .gl{display:none;}
   .gas.open .gl{display:block;}
@@ -1931,8 +1932,11 @@ function rowsToTickets(rows){
     proy:find(function(x){return x.indexOf('proyecto')===0;}),
     ts:find(function(x){return x.indexOf('tiempo de solucion')===0;}),
     fs:find(function(x){return x.indexOf('fecha de solucion')===0;}),
-    com:find(function(x){return x.indexOf('seguimiento')===0 || x.indexOf('comentario')===0;})
+    com:find(function(x){return x.indexOf('seguimientos - descripcion')===0 || x.indexOf('comentario')===0;}),
+    sf:find(function(x){return x.indexOf('seguimientos - fecha')===0;}),
+    sa:find(function(x){return x.indexOf('seguimientos - autor')===0;})
   };
+  if(ix.com<0) ix.com=find(function(x){return x.indexOf('seguimiento')===0;});
   ix.sol=find(function(x){return x.indexOf('solicitante')===0 && x.indexOf('grupo')===-1;});
   if(ix.id<0||ix.titulo<0) return null;
   function g(r,i){ return i>=0 && r[i]!==undefined ? String(r[i]).trim() : ''; }
@@ -1951,6 +1955,8 @@ function rowsToTickets(rows){
       tiempo_solucion:parseGlpiDate(g(r,ix.ts)), fecha_solucion:parseGlpiDate(g(r,ix.fs))
     });
     if(ix.com>=0) out[out.length-1].comentarios=gLimpiaCom(g(r,ix.com));
+    if(ix.sf>=0) out[out.length-1].seguimientos_fechas=g(r,ix.sf).split(/\r?\n/).map(function(x){return parseGlpiDate(x.trim());}).filter(Boolean);
+    if(ix.sa>=0) out[out.length-1].seguimientos_autores=g(r,ix.sa).split(/\r?\n/).map(function(x){return x.replace(/\s+/g,' ').trim();}).filter(Boolean);
   });
   return out;
 }
@@ -1965,6 +1971,7 @@ function mapGlpi(r,cmap){
     proyecto:r.proyecto||'', ua:tsToDate(r.ultima_actualizacion), ap:tsToDate(r.fecha_apertura),
     ts:tsToDate(r.tiempo_solucion), fs:tsToDate(r.fecha_solucion),
     comentarios:r.comentarios||'',
+    sfechas:(r.seguimientos_fechas||[]).map(tsToDate).filter(Boolean).sort(function(a,b){return a-b;}), sautores:r.seguimientos_autores||[],
     parcial:!!r.cierre_parcial, fp:tsToDate(r.fecha_cierre_parcial)
   };
 }
@@ -2038,6 +2045,14 @@ function gCerrado(t){ return !!t.fs || /resuel|cerrad|solucionad/i.test(t.estado
 function gCierre(t){ return t.fs || (gCerrado(t) ? t.ua : null); }
 function gParcial(t){ return !!t.parcial && !gCerrado(t); }
 function gEstadoEf(t){ return gParcial(t) ? 'Cierre parcial' : t.estado; }
+var COM_START=/([^\s])(SEGUIMIENTO|Cordial saludo|Buen(?:os|as)? ?(?:[dD][ií]as?|[tT]ardes?|[nN]oches?)|Se informa|De acuerdo|En la Sesi[oó]n|Deseando|Dejamos|Entrega|Estimad[ao]s?|Hola|Apreciad[ao]s?|Confirmamos|Comparto|Adjunto|Revisando|Quedo atent)/g;
+function gBloquesCom(txt){
+  if(!txt) return [];
+  var b=String(txt).replace(COM_START,'$1\u0001$2').split('\u0001').map(function(x){return x.trim();}).filter(Boolean);
+  return b.reverse(); /* el reporte los trae del primero al último; se muestran al revés */
+}
+function gUltSeg(t){ return t.sfechas.length ? t.sfechas[t.sfechas.length-1] : null; }
+function gDiasSinSeg(t,now){ var u=gUltSeg(t); return (u && !gCerrado(t) && !gParcial(t)) ? bizDays(u,now) : null; }
 function gCicloAct(t){ return t.ciclos.length ? t.ciclos[t.ciclos.length-1] : null; }
 function gPlazo(t){ var c=gCicloAct(t); return c ? (c.plazo||null) : t.ts; }
 function gResp(t){ // primera respuesta: primer cierre parcial (o cierre total)
@@ -2101,7 +2116,7 @@ function gFiltered(skipCond){
     if(d1 && (!t.ap || t.ap<d1)) return false;
     if(d2 && (!t.ap || t.ap>d2)) return false;
     if(q){
-      var hay=[t.id,t.titulo,t.cliente,t.solicitante,t.proyecto,t.estado,t.asignados.join(' '),t.comentarios].join(' ').toLowerCase();
+      var hay=[t.id,t.titulo,t.cliente,t.solicitante,t.proyecto,t.estado,t.asignados.join(' '),t.comentarios,t.sautores.join(' ')].join(' ').toLowerCase();
       if(hay.indexOf(q)===-1) return false;
     }
     return true;
@@ -2355,12 +2370,15 @@ var GCOLS=[
   ['Asignado a','asignados',function(t){return t.asignados.join(', ');},'asig'],
   ['Proyecto','proyecto',function(t){return t.proyecto;}],
   ['Comentarios (seguimientos)','comentarios',function(t){return t.comentarios;},'com'],
+  ['N.º seguimientos','nseg',function(t){return t.sfechas.length?String(t.sfechas.length):'';},'mono'],
+  ['Días hábiles sin seguimiento','dseg',function(t){var d=gDiasSinSeg(t,new Date());return d===null?'':fmtDur(d);},'mono'],
+  ['Han escrito seguimientos','sautores',function(t){return t.sautores.join(', ');},'saut'],
   ['Fecha tiempo de solución','ts',function(t){return fmtFecha(gPlazo(t));},'mono'],
   ['Hora tiempo de solución','ts',function(t){return fmtHora(gPlazo(t));},'mono'],
   ['Fecha de solución','fs',function(t){return fmtFecha(t.fs);},'mono'],
   ['Hora de solución','fs',function(t){return fmtHora(t.fs);},'mono']
 ];
-function gSortVal(t,k){ var v=t[k]; if(k==='asignados') return v.join(', ').toLowerCase(); if(v instanceof Date) return v.getTime(); if(v===null||v===undefined) return ''; if(k==='id') return Number(v); return String(v).toLowerCase(); }
+function gSortVal(t,k){ if(k==='useg'){ var u=gUltSeg(t); return u?u.getTime():''; } if(k==='nseg') return t.sfechas.length||''; if(k==='dseg'){ var d=gDiasSinSeg(t,new Date()); return d===null?'':d; } if(k==='sautores') return t.sautores.join(', ').toLowerCase(); var v=t[k]; if(k==='asignados') return v.join(', ').toLowerCase(); if(v instanceof Date) return v.getTime(); if(v===null||v===undefined) return ''; if(k==='id') return Number(v); return String(v).toLowerCase(); }
 function dtLocalStr(d){ return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())+'T'+pad2(d.getHours())+':'+pad2(d.getMinutes()); }
 function gParcialCell(t){
   if(gCerrado(t)) return '<span style="color:var(--muted)">—</span>';
@@ -2464,7 +2482,8 @@ function gRenderTable(rows,now){
       var v=c[2](t);
       if(c[3]==='ed') return '<td><div class="ed" contenteditable="true" data-gedit="'+(c[1])+'" data-id="'+t.id+'" title="Clic para corregir">'+escapeHtml(v)+'</div></td>';
       if(c[3]==='asig') return '<td style="min-width:190px;max-width:260px;">'+(t.asignados.length?'<div class="gcom gas" title="Clic para ver todos"><span class="gs">'+escapeHtml(t.asignados.join(', '))+'</span><span class="gl">'+t.asignados.map(escapeHtml).join('<br>')+'</span>'+(t.asignados.length>1?'<span class="gn">'+t.asignados.length+' técnicos</span>':'')+'</div>':'<span style="color:var(--muted)">—</span>')+'</td>';
-      if(c[3]==='com') return '<td style="min-width:260px;max-width:380px;">'+(v?'<div class="gcom" title="Clic para ver completo">'+escapeHtml(v)+'</div>':'<span style="color:var(--muted)">—</span>')+'</td>';
+      if(c[3]==='saut') return '<td style="min-width:190px;max-width:260px;">'+(t.sautores.length?'<div class="gcom gas" title="Clic para ver todos"><span class="gs">'+escapeHtml(t.sautores.join(', '))+'</span><span class="gl">'+t.sautores.map(escapeHtml).join('<br>')+'</span></div>':'<span style="color:var(--muted)">—</span>')+'</td>';
+      if(c[3]==='com') return '<td style="min-width:260px;max-width:380px;">'+(v?'<div class="gcom" title="Clic para ver todos los comentarios">'+gBloquesCom(v).map(function(b){return '<div class="gcb">'+escapeHtml(b)+'</div>';}).join('')+'</div>':'<span style="color:var(--muted)">—</span>')+'</td>';
       if(c[3]==='ciclos') return '<td style="min-width:170px;">'+gCiclosCell(t,now)+'</td>';
       if(c[3]==='parcial') return '<td style="white-space:nowrap;">'+gParcialCell(t)+'</td>';
       if(c[3]==='estado') return '<td><span class="chip" style="margin:0;background:'+estadoColor(v)+'22;color:'+estadoColor(v)+'">'+escapeHtml(v)+'</span></td>';
